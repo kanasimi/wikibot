@@ -491,6 +491,16 @@ function start_main_work() {
 		};
 	}
 
+	wiki.register_redirects([
+	// message_mapping @ check_BRFA_status()
+	'BAGAssistanceNeeded', 'BAG assistance needed', 'OperatorAssistanceNeeded',
+	// @ check_BRFA_status()
+	'StatusBRFA', 'Status',
+	// general_check_section_status()
+	'Switchto', '移動至' ], {
+		namespace : 'Template'
+	});
+
 	Object.keys(page_configurations).forEach(function(wiki_and_page_title) {
 		var matched = wiki_and_page_title.match(/^([^:]+):(.+)$/),
 		//
@@ -817,11 +827,13 @@ function setup_list_legend_special_status(list_legend_used) {
 	var guide = '| ';
 
 	if (configuration.closed_style.line_class) {
-		guide += ' class=' + JSON.stringify(configuration.closed_style.line_class);
+		guide += ' class='
+				+ JSON.stringify(configuration.closed_style.line_class);
 	}
 
 	if (configuration.closed_style.line_CSS) {
-		guide += ' style=' + JSON.stringify(configuration.closed_style.line_CSS);
+		guide += ' style='
+				+ JSON.stringify(configuration.closed_style.line_CSS);
 	}
 
 	// TODO: CSS_toString(section.CSS)

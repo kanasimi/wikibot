@@ -12,6 +12,8 @@ node 20201008.fix_anchor.js archives use_language=ja check_page=江戸時代 che
 
 node routine/20201008.fix_anchor.js use_project=test
 
+reset && time node 20201008.fix_anchor.js use_language=en "check_page=Mandaadi"; powershell.exe -NoProfile -Command '(New-Object System.Media.SoundPlayer "$env:WINDIR\Media\Windows Notify System Generic.wav").PlaySync()'
+
 
 node 20201008.fix_anchor.js use_language=en
 node 20201008.fix_anchor.js use_language=de
@@ -426,6 +428,7 @@ async function for_each_row(row) {
 	process.title = `${script_name}: ${row.title} (${CeL.indicate_date_time(Date.parse(CeL.wiki.content_of.revision(row).timestamp))})`;
 
 	//CeL.info(`${for_each_row.name}: ${CeL.wiki.title_link_of(row.title)}`);
+	//globalThis.fix_anchor_page = await wiki.page(row.title);
 	const diff_list = row.diff;
 	const removed_section_titles = [], added_section_titles = [];
 	const options = wiki.append_session_to_options({
@@ -719,6 +722,8 @@ async function tracking_section_title_history(page_data, options) {
 
 	CeL.info(`${tracking_section_title_history.name}: Traverse all revisions of ${CeL.wiki.title_link_of(page_data)}...`);
 
+	/**{Object}異常頁面快取[page_title]=page_data */
+	const abnormal_page_cache = Object.create(null);
 	await wiki.tracking_revisions(page_data, async (diff, revision, old_revision) => {
 		//  `diff` 為從舊的版本 `old_revision` 改成 `revision` 時的差異。
 		if (!section_title_history[KEY_latest_page_data]) {
@@ -727,13 +732,14 @@ async function tracking_section_title_history(page_data, options) {
 
 		//console.trace(diff);
 		let [removed_text, added_text] = diff;
-		//console.trace([diff, removed_text, revision, added_text]);
-		//console.trace([removed_text, revision.previous_text_is_different, added_text]);
+		//console.trace({ diff, removed_text, revision, added_text });
+		//console.trace({ removed_text, previous_text_is_different: revision.previous_text_is_different, added_text });
 
 		const _options = wiki.append_session_to_options({
 			on_page_title: page_data.title,
 			try_to_expand_templates: true,
 			ignore_variable_anchors: true,
+			abnormal_page_cache,
 		});
 
 		// TODO: https://ja.wikipedia.org/w/index.php?diff=83223729&diffmode=source
@@ -744,9 +750,9 @@ async function tracking_section_title_history(page_data, options) {
 
 		//console.trace('using get_all_anchors()');
 		const removed_anchors = await CeL.wiki.parse.anchor(removed_text, { ..._options, anchor_list: revision.removed_section_titles });
-		//console.trace(removed_anchors);
+		//console.trace([abnormal_page_cache, removed_anchors]);
 		const added_anchors = await CeL.wiki.parse.anchor(added_text, { ..._options, anchor_list: revision.added_section_titles });
-		//console.trace(added_anchors);
+		//console.trace([abnormal_page_cache, added_anchors]);
 		//if (added_anchors.includes('CITEREFBrown2014')) { console.trace(added_anchors); throw added_text; }
 
 		// "|| ''" 避免跳出警告
