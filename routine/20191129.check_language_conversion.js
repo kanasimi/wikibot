@@ -4,10 +4,7 @@
 node 20191129.check_language_conversion.js use_project=zh
 node routine/20191129.check_language_conversion.js use_project=zhmoegirl
 
-node 20191129.check_language_conversion.js use_project=zh debug_page=张学友
-// zh-hk:亞歷山大·達士勒;zh-tw:亞歷山大·戴斯培;zh-cn:亚历山大·德斯普拉; @ [[Module:CGroup/Entertainer]]
-node 20191129.check_language_conversion.js use_project=zh debug_page=第83届奥斯卡金像奖
-node 20191129.check_language_conversion.js use_project=zh debug_page=查理·卓别林
+node 20191129.check_language_conversion.js use_project=zh "debug_page=Wikipedia:沙盒"
 
 
 2019/12/2 20:2:11	初版試營運
@@ -21,6 +18,11 @@ https://zh.wikipedia.org/w/index.php?title=%E7%89%B9%E7%BE%85%E4%BC%8A%C2%B7%E8%
 	[[空中杀手|-{zh-hans:空中杀手;zh-hk:青空之行者;zh-tw:空中殺手;}-]] → [[空中杀手]]
 標記並回報機器人無法解析的公共轉換組模塊
 {{Lan}}
+
+[[w:zh:User talk:Kanashimi#Cewbot错误删除转换规则]]
+未考慮公共轉換組的上下文
+Special:Diff/91301612：當時的People轉換組中除了zh-cn:斯蒂芬;zh-tw:史蒂芬;zh-hk:史提芬以外，隨後還有史蒂芬=>zh-cn:史蒂文; 史蒂芬=>zh-hk:史提芬。這導致此次編輯讓zh-cn中的「斯蒂芬」變成了「史蒂文」。
+Special:Diff/96261059：由於「危機解密」有歧義，Movie轉換組在zh-cn:源代码;zh-sg:启动原始码;zh-tw:啟動原始碼;zh-hk:危機解密;之後加上了-{-|危機解密}-。這筆編輯讓「危機解密」不能正確轉換。
 
  */
 
@@ -203,7 +205,7 @@ async function main_process() {
 	}
 
 	if (debug_page) {
-		await for_each_article_list(Array.isArray(debug_page) ? debug_page : [debug_page]);
+		await for_each_article_list(debug_page.split('|'));
 		return;
 	}
 
@@ -724,6 +726,8 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 	let changed, NoteTA_token;
 	/**{Set}本文章中使用的未登記公共轉換組。 */
 	const unregistered_groups_Set = new Set;
+	/**{Set}本文章中使用的已登記公共轉換組。 */
+	const registered_groups_Map = new Map;
 	const _this = this;
 	/**
 	 * register rules of {{NoteTA}} to conversion_hash, unregistered_groups_Set, etc.
@@ -765,6 +769,7 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		// 清理轉換規則時，只會轉換有確實引用到的規則。例如當明確引用{{NoteTA|G1=Physics}}才會清理[[Module:CGroup/Physics]]中有的規則。也因此不會清理[[Special:前綴索引/Mediawiki:Conversiontable/]]下面的規則。
 		token.conversion_list.groups.forEach(
 			group_name_String => {
+				//console.trace([group_name_String, conversion_of_group[group_name_String], conversion_alias[group_name_String]]);
 				let fix_syntax;
 				if (!(group_name_String in conversion_of_group)) {
 					let normalized_group_name = normalize_group_name(group_name_String);
@@ -797,10 +802,21 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 					changed = true;
 				}
 
+				/**{Array}公共轉換組的轉換規則數據。 */
+				const conversion_data = conversion_of_group[group_name_String];
+				if (conversion_data) {
+					const group_list = registered_groups_Map.get(conversion_data.group_name);
+					if (group_list) {
+						group_list.push(group_name_String);
+					} else {
+						registered_groups_Map.set(conversion_data.group_name, [group_name_String]);
+					}
+				}
+
 				if (!fix_syntax) {
-					//CeL.info(`${group_name}: ${conversion_of_group[group_name_String].length} rule(s)`);
-					// assert: {String}group_name, and {Array}conversion_of_group[group_name_String]
-					conversion_of_group[group_name_String].forEach(
+					//CeL.info(`${group_name}: ${conversion_data.length} rule(s)`);
+					// assert: {String}group_name, and {Array}conversion_data
+					conversion_data.forEach(
 						rule => conversion_hash[rule] = group_name_String
 					);
 				}
@@ -869,6 +885,29 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 			if (description_index > 0)
 				token[description_index] = '';
 		}
+
+		for (const [parameter_name, parameter_value] of Object.entries(token.parameters)) {
+			let matched = parameter_name.match(/^G(\d+)$/);
+			if (!matched) {
+				continue;
+			}
+			const group_name_String = parameter_value.toString().trim();
+			/**{Array}公共轉換組的轉換規則數據。 */
+			const conversion_data = conversion_of_group[group_name_String];
+			const group_list = registered_groups_Map.get(conversion_data.group_name);
+			if (group_list.length < 2) {
+				continue;
+			}
+			if (group_list.was_set) {
+				token[token.index_of[parameter_name]] = '';
+				continue;
+			}
+			group_list.was_set = true;
+			_changed = true;
+			CeL.warn(`${CeL.wiki.title_link_of(page_data)}: 同時套用好幾次相同的公共轉換組，只保留 ${parameter_name}=${group_name_String} → ${conversion_data.group_name}`);
+			token[token.index_of[parameter_name]][2] = conversion_data.group_name;
+		}
+
 		if (!_changed) {
 			return;
 		}
@@ -880,7 +919,10 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		if (token.length === 1) {
 			return parsed.each.remove_token;
 		}
-	}, true);
+	}, {
+		add_index: 'all',
+		modify: true
+	});
 
 	const deleted_conversion_rule_Set = new Set();
 	// 登記 -{-|...}- 的規則。
@@ -1074,7 +1116,21 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		}
 
 		return token.flag === 'H' ? parsed.each.remove_token : convert_to;
-	}, true);
+	}, {
+		slice: (() => {
+			// {{NoteTA}}內部或之前的描述不會套用{{NoteTA}}本身。
+			// [[w:zh:User talk:Kanashimi#Cewbot错误删除转换规则]]
+			// 誤刪在NoteTA內部或上方的規則：轉換規則只對其下方的內容生效，因此，像Special:Diff/90906180和Special:Diff/92787475中的規則就需要保留。
+			// 警告: 這方法仍不完善。完善的方法是模擬每個轉換規則插入。
+			for (let index = 0; index < parsed.length;) {
+				const token = parsed[index++];
+				if (wiki.is_template(CeL.wiki.NoteTA_templates, token)) {
+					return index;
+				}
+			}
+		})(),
+		modify: true
+	});
 
 	// ------------------------------------------------------------------------
 
@@ -1159,7 +1215,7 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		//console.trace(changed);
 	}
 
-	if (!changed || debug_page) {
+	if (!changed || false && debug_page) {
 		if (debug_page) {
 			CeL.info(`for_NoteTA_article: ${changed ? `跳過編輯debug頁面${CeL.wiki.title_link_of(page_data)}。` : `依正常操作將不會改變debug頁面${CeL.wiki.title_link_of(page_data)}。`}`);
 		}

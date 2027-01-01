@@ -427,7 +427,7 @@ async function for_each_row(row) {
 
 	process.title = `${script_name}: ${row.title} (${CeL.indicate_date_time(Date.parse(CeL.wiki.content_of.revision(row).timestamp))})`;
 
-	//CeL.info(`${for_each_row.name}: ${CeL.wiki.title_link_of(row.title)}`);
+	CeL.info(`${for_each_row.name}: ${CeL.wiki.title_link_of(row.title)}`);
 	//globalThis.fix_anchor_page = await wiki.page(row.title);
 	const diff_list = row.diff;
 	const removed_section_titles = [], added_section_titles = [];
