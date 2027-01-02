@@ -19,10 +19,6 @@ https://zh.wikipedia.org/w/index.php?title=%E7%89%B9%E7%BE%85%E4%BC%8A%C2%B7%E8%
 標記並回報機器人無法解析的公共轉換組模塊
 {{Lan}}
 
-[[w:zh:User talk:Kanashimi#Cewbot错误删除转换规则]]
-未考慮公共轉換組的上下文
-Special:Diff/91301612：當時的People轉換組中除了zh-cn:斯蒂芬;zh-tw:史蒂芬;zh-hk:史提芬以外，隨後還有史蒂芬=>zh-cn:史蒂文; 史蒂芬=>zh-hk:史提芬。這導致此次編輯讓zh-cn中的「斯蒂芬」變成了「史蒂文」。
-Special:Diff/96261059：由於「危機解密」有歧義，Movie轉換組在zh-cn:源代码;zh-sg:启动原始码;zh-tw:啟動原始碼;zh-hk:危機解密;之後加上了-{-|危機解密}-。這筆編輯讓「危機解密」不能正確轉換。
 
  */
 
@@ -112,9 +108,8 @@ async function main_process() {
 		// TODO: 應以後出現者為準。
 		if (Array.isArray(transclusions)) {
 			transclusions.forEach(
-				source_group_name => Object.entries(conversion_of_group[source_group_name]).forEach(
-					([vocabulary, conv]) => conversion_of_group[group_name][vocabulary] = conv
-				)
+				// Copy conversion rules from source group to target group.
+				source_group_name => Object.assign(conversion_of_group[group_name], conversion_of_group[source_group_name])
 			);
 		}
 	}
@@ -138,6 +133,8 @@ async function main_process() {
 
 		//console.trace(conversion_list);
 		conversion_of_group[group_name] = Object.values(conversion_list).map(item => {
+			// @see function item_to_conversion(item) @
+			// CeL.application.net.wiki.template_functions
 			const conversion = CeL.wiki.parse('-{A|' + (
 				// 正規化單向轉換規則。
 				item[KEY_rule]
@@ -145,6 +142,7 @@ async function main_process() {
 				|| Object.entries(item)
 					.map(([language_code, words]) => language_code + ':' + words).join(';')
 			) + '}-');
+			//if (conversion.toString().includes('危機解密')) console.trace([group_name, item, conversion, conversion.toString('normalized rule')]);
 			return conversion.toString('normalized rule');
 		}).unique();
 		Object.assign(conversion_of_group[group_name], {
@@ -440,7 +438,15 @@ function add_conversion(item, from_page) {
 		with_properties: true,
 		normalize: true,
 	});
+
+	if (parsed.conversion_table_deleted) {
+		for (const [vocabulary, conv] of Object.entries(parsed.conversion_table_deleted)) {
+			delete conversion_of_page[from_page.title][vocabulary];
+		}
+	}
+
 	let page_conversion_table = parsed.conversion_table;
+	//if (item.rule.includes('危機解密')) console.trace([from_page.title, item.rule, parsed, page_conversion_table]);
 	if (!page_conversion_table) {
 		const converted = parsed.converted;
 		if (typeof converted === 'string') {
@@ -470,6 +476,7 @@ function add_conversion(item, from_page) {
 	// console.log(page_conversion_table);
 
 	for (let [vocabulary, conv] of Object.entries(page_conversion_table)) {
+		//if (vocabulary === '危機解密') console.trace([from_page.title, item.rule, page_conversion_table, vocabulary, conv]);
 		if (conv.conversion)
 			conv = conv.conversion;
 		// console.log([vocabulary, conv]);
@@ -488,6 +495,7 @@ function add_conversion(item, from_page) {
 		}
 		// 以後出現者為準。
 		conversion_table[vocabulary] = conv;
+		//if (vocabulary === '危機解密') console.trace([from_page.title, item.rule, page_conversion_table, vocabulary, conv]);
 	}
 }
 
@@ -865,8 +873,7 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		}
 
 		//console.trace(token.conversion_list);
-		for (let index = 0; index < token.conversion_list.length; index++) {
-			const conversion = token.conversion_list[index];
+		for (const [index, conversion] of token.conversion_list.entries()) {
 			const rule = conversion.toString('normalized rule');
 			const source = conversion_hash[rule];
 			// assert: (rule in conversion_hash)
@@ -875,15 +882,38 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 				continue;
 			}
 
+			//console.trace([rule, source, conversion.conversion_table, token.conversion_list, conversion_of_group[source]]);
+			let conversion_data;
+			if (Object.keys(conversion.conversion_table).some(vocabulary => {
+				const this_conversion_data = conversion_of_page[conversion_of_group[source].page_title][vocabulary];
+				//console.trace([vocabulary, conversion_of_group[source].page_title, conversion.conversion_table[vocabulary], this_conversion_data]);
+				if (!this_conversion_data) {
+					// [[w:zh:User talk:Kanashimi#Cewbot错误删除转换规则]]
+					// Special:Diff/96261059：由於「危機解密」有歧義，Movie轉換組在zh-cn:源代码;zh-sg:启动原始码;zh-tw:啟動原始碼;zh-hk:危機解密;之後加上了-{-|危機解密}-。這筆編輯讓「危機解密」不能正確轉換。
+					CeL.warn(`${for_NoteTA_article.name}: ${CeL.wiki.title_link_of(page_data)}: 轉換規則 ${conversion.toString('rule')} 的詞彙 ${JSON.stringify(vocabulary)} 不存在於轉換組 ${source} 中，可能是詞彙 ${JSON.stringify(vocabulary)} 於設定後被刪除。跳過此轉換規則。`);
+					return true;
+				}
+				if (!conversion_data) {
+					conversion_data = this_conversion_data;
+				} else if (this_conversion_data !== conversion_data) {
+					// [[w:zh:User talk:Kanashimi#Cewbot错误删除转换规则]]
+					// Special:Diff/91301612：當時的People轉換組中除了zh-cn:斯蒂芬;zh-tw:史蒂芬;zh-hk:史提芬以外，隨後還有史蒂芬=>zh-cn:史蒂文; 史蒂芬=>zh-hk:史提芬。這導致此次編輯讓zh-cn中的「斯蒂芬」變成了「史蒂文」。
+					CeL.warn(`${for_NoteTA_article.name}: ${CeL.wiki.title_link_of(page_data)}: 轉換規則 ${conversion.toString('rule')} 的詞彙 ${JSON.stringify(vocabulary)} 轉換數據與其他詞彙不一致，可能是詞彙 ${JSON.stringify(vocabulary)} 於設定後被修改過。跳過此轉換規則。`);
+					return true;
+				}
+			})) {
+				continue;
+			}
 			// CeL.wiki.title_link_of('Module:CGroup/' + source)
 			duplicate_list.與公共轉換組重複的轉換規則.push(`存在於轉換組 ${source}: ${rule}`);
 			_changed = true;
 			token[conversion.index] = '';
 
-			// 個別用詞轉換描述 / 轉換用詞描述
-			const description_index = token.index_of['d' + conversion.index];
-			if (description_index > 0)
-				token[description_index] = '';
+			// 清理個別用詞轉換描述 / 轉換用詞描述
+			if (conversion.index_of_description) {
+				//console.trace([conversion.index_of_description, token[conversion.index_of_description]]);
+				token[conversion.index_of_description] = '';
+			}
 		}
 
 		for (const [parameter_name, parameter_value] of Object.entries(token.parameters)) {
@@ -912,6 +942,7 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 			return;
 		}
 		changed = true;
+		// 清理空白 parameters。
 		for (let index = token.length; index > 1;) {
 			if (!token[--index])
 				token.splice(index, 1);
@@ -1118,7 +1149,7 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		return token.flag === 'H' ? parsed.each.remove_token : convert_to;
 	}, {
 		slice: (() => {
-			// {{NoteTA}}內部或之前的描述不會套用{{NoteTA}}本身。
+			// fix 未考慮公共轉換組的上下文:  {{NoteTA}}內部或之前的描述不會套用{{NoteTA}}本身。
 			// [[w:zh:User talk:Kanashimi#Cewbot错误删除转换规则]]
 			// 誤刪在NoteTA內部或上方的規則：轉換規則只對其下方的內容生效，因此，像Special:Diff/90906180和Special:Diff/92787475中的規則就需要保留。
 			// 警告: 這方法仍不完善。完善的方法是模擬每個轉換規則插入。
@@ -1215,7 +1246,7 @@ async function for_NoteTA_article(page_data, messages, work_config) {
 		//console.trace(changed);
 	}
 
-	if (!changed || false && debug_page) {
+	if (!changed || debug_page && !/沙盒/.test(page_data.title)) {
 		if (debug_page) {
 			CeL.info(`for_NoteTA_article: ${changed ? `跳過編輯debug頁面${CeL.wiki.title_link_of(page_data)}。` : `依正常操作將不會改變debug頁面${CeL.wiki.title_link_of(page_data)}。`}`);
 		}
